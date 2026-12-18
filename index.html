@@ -2,22 +2,26 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive,noimageindex"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://textdb.dev; img-src blob:; media-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>18 · Navy Pinstripe</title><link rel="stylesheet" href="style.css"><script defer src="app.js?v=studio2"></script></head>
+<title>18 · Navy Pinstripe</title><link rel="stylesheet" href="style.css?v=r2"><script defer src="app.js?v=r2"></script></head>
 <body><nav><div><strong>VENTURE <em>18</em></strong><div id="jumps"></div></div></nav>
 <main><p id="lock" role="status">Opening review…</p><div hidden id="board">
 <header><h1>Navy Pinstripe</h1><span id="tally"></span></header>
+<div class="line round"><h2>Revised cuts</h2><a id="show-old">View originals</a></div>
+<div id="films"></div>
+<section id="send"><h2>Feedback on the revisions</h2><p class="hint">Adding a note flags the item unless you picked Kill. Clear the note to restore your choice.</p>
+<div class="pair"><label>Name <small>optional</small><input id="name" autocomplete="off" placeholder="Anonymous" maxlength="48"></label><label>Overall notes<textarea id="overall" maxlength="1600" rows="2"></textarea></label></div>
+<p class="hint" id="visibility"></p>
+<div class="actions"><button id="submit">Send answers</button><button id="copy">Copy answers</button><a class="other">Results</a></div>
+<p role="status" id="message"></p><textarea id="manual" readonly hidden aria-label="Copy this text"></textarea></section>
+<details id="previous"><summary>Carousel and original edits</summary>
 <div id="set">
 <div id="scenes" aria-label="Carousel" tabindex="0"></div>
 <section><div class="line"><h2>Carousel</h2><div class="step"><button id="prev" aria-label="Previous slide">‹</button><span id="count"></span><button id="next" aria-label="Next slide">›</button></div></div>
 <div id="strip"></div>
 <div class="line" id="caption"></div>
-<p class="hint">Slide 4 flashes halfway through the 2.5-second shot. Vote on the full sequence.</p>
-<div id="group"></div></section></div>
-<div class="line sub"><h2>Vertical edits</h2><span>9 × 16</span></div>
-<div id="films"></div>
-<section id="send"><h2>Feedback</h2><p class="hint">Adding a note flags the item unless you picked Kill. Clear the note to restore your choice.</p>
-<div class="pair"><label>Name <small>optional</small><input id="name" autocomplete="off" placeholder="Anonymous" maxlength="48"></label><label>Overall notes<textarea id="overall" maxlength="1600" rows="2"></textarea></label></div>
-<p class="hint" id="visibility"></p>
-<div class="actions"><button id="submit">Send answers</button><button id="copy">Copy answers</button><a class="other">Results</a></div>
-<p role="status" id="message"></p><textarea id="manual" readonly hidden aria-label="Copy this text"></textarea></section>
+<p class="hint">Slide 4 flashes halfway through the 2.5-second shot.</p>
+</section></div>
+<div class="line sub"><h2>Original edits</h2><a id="back">Back to revisions</a></div>
+<div id="archive"></div>
+</details>
 </div></main></body></html>

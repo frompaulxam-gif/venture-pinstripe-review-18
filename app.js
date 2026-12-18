@@ -2,9 +2,10 @@
 const $=id=>document.getElementById(id),all=q=>Array.from(document.querySelectorAll(q));
 const el=(tag,parent,text,cl)=>{let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cl)e.className=cl;if(parent)parent.append(e);return e};
 const h=new URLSearchParams(location.hash.slice(1)), k=h.get('k'), hash='#k='+k;
-const ids=['Carousel','A','B','C'], titles=['Carousel','A · The Bill','B · Open to Buttoned','C · Matching'];
+const ids=['B2','C2'],titles=['B · Solo','C · Matching'];
+const prior=['Carousel','A','B','C'],originalTitles=['Carousel','A · The Bill','B · Open to Buttoned','C · Matching'];
 const slides=['01','02','03','04','05','06','07'],names=['The duo','Carpet','Duffel','Studio flash','Embroidery','White embroidery','Shoulder bag'];
-const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storage='paulqc:navy18',local=['localhost','127.0.0.1'].includes(location.hostname);
+const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storeID='paulqc:navy18', storage=storeID+':r2',local=['localhost','127.0.0.1'].includes(location.hostname);
 const enc=x=>new TextEncoder().encode(x),decode=b=>new TextDecoder().decode(b);
 let key,assets,endpoint;
 async function openBytes(b,id){
@@ -32,18 +33,18 @@ async function readRemote(){
 }
 async function read(){
  let db;
- if(local)db=JSON.parse(localStorage.getItem(storage+':submissions')||'{"submissions":[]}');
+ if(local)db=JSON.parse(localStorage.getItem(storeID+':submissions')||'{"submissions":[]}');
  else db=await readRemote();
  if(!Array.isArray(db?.submissions))throw Error('Invalid');
  const rows=await Promise.all(db.submissions.map(async v=>local?v:JSON.parse(decode(await openBytes(Uint8Array.from(atob(v),x=>x.charCodeAt(0)),'vote')))));
- if(!rows.every(r=>typeof r?.name==='string'&&r?.ids?.join()==ids.join()&&/^[KFX-]{4}$/.test(r.answers)&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
+ if(!rows.every(r=>typeof r?.name==='string'&&Array.isArray(r.ids)&&((r.ids.join()===prior.join()&&/^[KFX-]{4}$/.test(r.answers))||(r.ids.join()===ids.join()&&/^[KFX-]{2}$/.test(r.answers)))&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
  return {db,rows}
 }
 async function save(row){
- const {db,rows}=await read(),lower=x=>x.name.trim().toLowerCase();
+ const {db,rows}=await read(),lower=x=>x.ids.join()+'|'+x.name.trim().toLowerCase();
  db.submissions=db.submissions.filter((_,i)=>lower(rows[i])!==lower(row));
  db.submissions.unshift(local?row:await seal(row));
- if(local)localStorage.setItem(storage+':submissions',JSON.stringify(db));
+ if(local)localStorage.setItem(storeID+':submissions',JSON.stringify(db));
  else{
   const control=new AbortController(),timer=setTimeout(()=>control.abort(),20000);
   try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db),signal:control.signal})}
@@ -57,7 +58,10 @@ function jump(text,func,label){
  const a=el('a',$('jumps'),text);a.href=hash;if(label)a.setAttribute('aria-label',label);
  a.onclick=e=>{e.preventDefault();func()};return a
 }
-function display(e){e.scrollIntoView({block:'start'})}
+function display(e){
+ e.scrollIntoView({block:'start'});
+ if(e.closest('details'))setTimeout(()=>e.scrollIntoView({block:'start'}),90)
+}
 function media(){
  const sc=$('scenes'),thumbs=[],navs=[],parts={};let index=0;
  const viewer=(id,root,isVideo)=>{
@@ -76,26 +80,49 @@ function media(){
   thumbs.forEach((b,j)=>{for(const a of [b,navs[j]])a.setAttribute('aria-current',String(j===i))});
  };
  const go=i=>{if(i<0||i>6)return;sc.scrollLeft=i*sc.clientWidth;show(i)};
- jump('Carousel',()=>display($('set')));
+ const previous=$('previous'), targets={};
+ let requested=false;
+ function archive(){
+  if(requested)return;
+  requested=true;
+  queueFiles(['04p','04','01','02','03','05','06','07','Ap','Bp','Cp','A','B','C'])
+ }
+ function openOld(){previous.open=true;archive()}
+ function toOld(){openOld();display(previous)}
+ previous.ontoggle=()=>{
+  if(previous.open)archive();
+  else previous.querySelectorAll('video').forEach(v=>v.pause())
+ };
+ const linkTo=(a,f)=>{a.href=hash;a.onclick=e=>{e.preventDefault();f()}};
+ linkTo($('show-old'),toOld);linkTo($('back'),()=>display($('films')));
+ function film(id,old){
+  const root=targets[id]=el('article',$(old?'archive':'films')),l=el('div',root,null,'line');
+  root.id='film'+id;
+  el('h3',l,old?originalTitles[prior.indexOf(id)]:titles[ids.indexOf(id)]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
+  viewer(id,root,true);root.append(parts[id].link);
+  if(id!=='A'){
+   const a=el('a',parts[id].link,old?'Revision':'Original');
+   linkTo(a,()=>{if(!old)openOld();display(targets[old?id+'2':id[0]])})
+  }
+  if(!old)el('div',root).id='poll'+id;
+  jump(old?id+'¹':titles[ids.indexOf(id)],()=>{if(old)openOld();display(root);parts[id].v.focus({preventScroll:true})},(old?'Original ':'Revision ')+id[0]);
+ }
+ for(const id of ids)film(id,false);
+ jump(local?'Save':'Send',()=>display($('send')));
+ el('a',$('jumps'),'Results').href='results.html'+hash;
+ jump('Originals',toOld);
+ const onSlide=i=>{openOld();go(i);display($('set'))};
  slides.forEach((id,i)=>{
   viewer(id,sc,i===3);
   const b=el('button',$('strip'));b.setAttribute('aria-label','Slide '+id+' · '+names[i]);b.onclick=()=>go(i);
   const img=el('img',b);img.alt=i===3?'Video':id;parts[id].thumb=img;thumbs.push(b);
-  navs.push(jump(String(i+1),()=>{go(i);display($('set'))},'Slide '+id))
+  navs.push(jump(String(i+1),()=>onSlide(i),'Slide '+id))
  });
  $('prev').onclick=()=>go(index-1);$('next').onclick=()=>go(index+1);
  sc.onkeydown=e=>{if(e.target===sc&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();go(index+(e.key==='ArrowLeft'?-1:1))}};
- sc.onscroll=()=>{let i=Math.min(6,Math.max(0,Math.round(sc.scrollLeft/sc.clientWidth)));if(i!==index)show(i)};
- new ResizeObserver(()=>go(index)).observe(sc);go(h.get('slide')==='4'?3:0);
- for(const id of ids.slice(1)){
-  const root=el('article',$('films')),l=el('div',root,null,'line');
-  el('h3',l,titles[ids.indexOf(id)]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
-  viewer(id,root,true);root.append(parts[id].link);
-  el('div',root).id='poll'+id;
-  jump(id,()=>{display(root);parts[id].v.focus({preventScroll:true})})
- }
- jump(local?'Save':'Send',()=>display($('send')));
- el('a',$('jumps'),'Results').href='results.html'+hash;
+ sc.onscroll=()=>{if(!sc.clientWidth)return;let i=Math.min(6,Math.max(0,Math.round(sc.scrollLeft/sc.clientWidth)));if(i!==index)show(i)};
+ new ResizeObserver(()=>{if(sc.clientWidth)go(index)}).observe(sc);go(0);
+ for(const id of prior.slice(1))film(id,true);
  const load=async code=>{
   const id=code.replace('p',''),ref=parts[id],poster=code!==id;
   try{
@@ -108,25 +135,29 @@ function media(){
    const retry=el('button',ref.link,'Retry');retry.onclick=()=>{retry.remove();load(code)}
   }
  };
- const queue=['04p','01','04','02','03','05','06','07','Ap','Bp','Cp','A','B','C'];
- for(let i=0;i<4;i++)(async()=>{while(queue.length)await load(queue.shift())})()
+ function queueFiles(queue){
+  for(let i=0;i<4;i++)(async()=>{while(queue.length)await load(queue.shift())})()
+ }
+ queueFiles(['B2p','C2p','B2','C2']);
+ const i=Number(h.get('slide'))-1;
+ if(Number.isInteger(i)&&i>=0&&i<7)setTimeout(()=>onSlide(i),30)
 }
 function form(){
- let state={picked:['-','-','-','-'],notes:{},name:'',overall:''};
- try{let d=JSON.parse(localStorage.getItem(storage));if(d?.picked?.length===4)state=d}catch{}
+ let state={picked:['-','-'],notes:{},name:'',overall:''};
+ try{let d=JSON.parse(localStorage.getItem(storage));if(d?.picked?.length===2)state=d}catch{}
  const effective=i=>state.picked[i]!=='X'&&state.notes[ids[i]]?.trim()?'F':state.picked[i];
  const answers=()=>ids.map((_,i)=>effective(i)).join('');
- if(/^[KFX-]{4}$/.test(h.get('r'))&&answers()!==h.get('r'))state.picked=[...h.get('r')];
+ if(h.get('v')==='2'&&/^[KFX-]{2}$/.test(h.get('r'))&&answers()!==h.get('r'))state.picked=[...h.get('r')];
  const status=s=>$('message').textContent=s;
  const refresh=()=>{
-  const r=answers();$('tally').textContent=r.replace(/-/g,'').length+' / 4 rated';
+  const r=answers();$('tally').textContent=r.replace(/-/g,'').length+' / 2 rated';
   all('.vote').forEach((box,i)=>Array.from(box.children).forEach(b=>b.setAttribute('aria-pressed',String(b.value===r[i]))));
-  history.replaceState(null,'',hash+(r==='----'?'':'&r='+r));
+  history.replaceState(null,'',hash+(h.get('slide')?'&slide='+encodeURIComponent(h.get('slide')):'')+(r==='--'?'':'&v=2&r='+r));
   status('');$('manual').hidden=true;
   try{localStorage.setItem(storage,JSON.stringify(state))}catch{status('Draft storage unavailable. Copy your answers before closing.')}
  };
  ids.forEach((id,i)=>{
-  const p=$(i?'poll'+id:'group'),v=el('div',p,null,'vote');v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
+  const p=$('poll'+id),v=el('div',p,null,'vote');v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
   for(const c of 'KFX'){
    const b=el('button',v,choices[c]);b.value=c;b.onclick=()=>{state.picked[i]=state.picked[i]===c?'-':c;refresh()}
   }
@@ -136,12 +167,12 @@ function form(){
  for(let id of ['name','overall']){$(id).value=state[id];$(id).oninput=()=>{state[id]=$(id).value;refresh()}}
  const row=()=>({name:state.name.trim()||'Anonymous',ts:new Date().toISOString(),ids,answers:answers(),notes:{...state.notes},overall:state.overall});
  $('copy').onclick=async()=>{
-  const r=row(),txt=['Navy Pinstripe · 18',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
+  const r=row(),txt=['Navy Pinstripe · 18 · Revisions',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
   try{await navigator.clipboard.writeText(txt);status('Answers copied.')}
   catch{const box=$('manual');box.hidden=false;box.value=txt;box.focus();box.select();status('Copy the selected answers below.')}
  };
  const b=$('submit');if(local)b.textContent='Save answers';
- $('visibility').textContent=local?'Saved in this browser only.':'Anyone with this link can see submitted answers. Using the same name replaces that entry. Blank names use Anonymous.';
+ $('visibility').textContent=local?'Saved in this browser only.':'Anyone with this link can see submitted answers. The same name updates only this round. Blank names use Anonymous.';
  b.onclick=async()=>{
   b.disabled=true;status(local?'Saving…':'Sending…');let r=row();
   try{await save(r);status(local?'Answers saved.':'Answers sent. Open Results to check them.')}
@@ -152,13 +183,19 @@ function form(){
 }
 async function results(){
  const {rows}=await read();
- $('summary').textContent=rows.length?rows.length+' submitted · '+[...'KFX'].map(c=>rows.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet.';
+ const revised=r=>r.ids.join()===ids.join();
+ for(const current of [true,false]){
+  const group=rows.filter(r=>revised(r)===current);
+  const total=group.length?group.length+' submitted · '+[...'KFX'].map(c=>group.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet';
+  if(current)$('summary').replaceChildren();
+  el('span',$('summary'),(current?'Revisions':'Originals')+' · '+total)
+ }
  rows.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts)).forEach(r=>{
-  const p=el('section',$('rows'));el('h2',p,r.name);
+  const p=el('section',$('rows'));el('h2',p,r.name+' · '+(revised(r)?'Revisions':'Originals'));
   el('small',p,new Date(r.ts).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}));
   const t=el('table',p),head=el('tr',el('thead',t));for(let c of ['Item','Vote','Notes'])el('th',head,c);
   const body=el('tbody',t);
-  ids.forEach((id,i)=>{let tr=el('tr',body);el('td',tr,titles[i]);el('td',tr,choices[r.answers[i]]);el('td',tr,r.notes[id]||'','note')});
+  r.ids.forEach((id,i)=>{let tr=el('tr',body);el('td',tr,(revised(r)?titles:originalTitles)[i]);el('td',tr,choices[r.answers[i]]);el('td',tr,r.notes[id]||'','note')});
   if(r.overall)el('p',p,r.overall,'note')
  })
 }
@@ -166,6 +203,7 @@ async function run(){
  if(!/^[0-9a-f]{64}$/.test(k))return $('lock').textContent='Open the complete review link to see this round.';
  key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
  const info=JSON.parse(decode(await file('index')));assets=info.assets;endpoint=info.store;
+ Object.assign(assets,{B2:{file:'B - Solo.mp4',w:1080,h:1920,duration:6.4},C2:{file:'C - Matching.mp4',w:1080,h:1920,duration:329/60}});
  $('lock').hidden=true;
  if($('results')){
   $('results').hidden=false;
