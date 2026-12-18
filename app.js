@@ -20,13 +20,13 @@ async function seal(row){
  return btoa(String.fromCharCode(...iv,...new Uint8Array(data)))
 }
 async function readRemote(){
- for(let n=0;n<3;n++){
-  const control=new AbortController(),timer=setTimeout(()=>control.abort(),14000);
+ for(let n=0;n<2;n++){
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),7800);
   try{
    const r=await fetch(endpoint,{cache:'no-store',signal:control.signal});
    if(!r.ok)throw Error('Read');
    return await r.json()
-  }catch(e){if(n===2)throw e}
+  }catch(e){if(n===1)throw e}
   finally{clearTimeout(timer)}
   await new Promise(done=>setTimeout(done,700*(n+1)))
  }
@@ -39,20 +39,6 @@ async function read(){
  const rows=await Promise.all(db.submissions.map(async v=>local?v:JSON.parse(decode(await openBytes(Uint8Array.from(atob(v),x=>x.charCodeAt(0)),'vote')))));
  if(!rows.every(r=>typeof r?.name==='string'&&Array.isArray(r.ids)&&((r.ids.join()===prior.join()&&/^[KFX-]{4}$/.test(r.answers))||(r.ids.join()===ids.join()&&/^[KFX-]{2}$/.test(r.answers)))&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
  return {db,rows}
-}
-async function save(row){
- const {db,rows}=await read(),lower=x=>x.ids.join()+'|'+x.name.trim().toLowerCase();
- db.submissions=db.submissions.filter((_,i)=>lower(rows[i])!==lower(row));
- db.submissions.unshift(local?row:await seal(row));
- if(local)localStorage.setItem(storeID+':submissions',JSON.stringify(db));
- else{
-  const control=new AbortController(),timer=setTimeout(()=>control.abort(),20000);
-  try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db),signal:control.signal})}
-  catch{ /* Check for a recorded submission before reporting failure. */ }
-  finally{clearTimeout(timer)}
- }
- const again=await read();
- if(!rows.filter(x=>lower(x)!==lower(row)).every(v=>again.rows.some(x=>JSON.stringify(x)===JSON.stringify(v)))||!again.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)))throw Error('Verify')
 }
 function jump(text,func,label){
  const a=el('a',$('jumps'),text);a.href=hash;if(label)a.setAttribute('aria-label',label);
@@ -108,7 +94,8 @@ function media(){
   jump(old?id+'¹':titles[ids.indexOf(id)],()=>{if(old)openOld();display(root);parts[id].v.focus({preventScroll:true})},(old?'Original ':'Revision ')+id[0]);
  }
  for(const id of ids)film(id,false);
- jump(local?'Save':'Send',()=>display($('send')));
+ const status=jump('Checking…',()=>display($('send')));
+ status.id='autosave';status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
  el('a',$('jumps'),'Results').href='results.html'+hash;
  jump('Originals',toOld);
  const onSlide=i=>{openOld();go(i);display($('set'))};
@@ -142,51 +129,210 @@ function media(){
  const i=Number(h.get('slide'))-1;
  if(Number.isInteger(i)&&i>=0&&i<7)setTimeout(()=>onSlide(i),30)
 }
-function form(){
- let state={picked:['-','-'],notes:{},name:'',overall:''};
- try{let d=JSON.parse(localStorage.getItem(storage));if(d?.picked?.length===2)state=d}catch{}
- const effective=i=>state.picked[i]!=='X'&&state.notes[ids[i]]?.trim()?'F':state.picked[i];
- const answers=()=>ids.map((_,i)=>effective(i)).join('');
- if(h.get('v')==='2'&&/^[KFX-]{2}$/.test(h.get('r'))&&answers()!==h.get('r'))state.picked=[...h.get('r')];
- const status=s=>$('message').textContent=s;
- const refresh=()=>{
-  const r=answers();$('tally').textContent=r.replace(/-/g,'').length+' / 2 rated';
-  all('.vote').forEach((box,i)=>Array.from(box.children).forEach(b=>b.setAttribute('aria-pressed',String(b.value===r[i]))));
-  history.replaceState(null,'',hash+(h.get('slide')?'&slide='+encodeURIComponent(h.get('slide')):'')+(r==='--'?'':'&v=2&r='+r));
-  status('');$('manual').hidden=true;
-  try{localStorage.setItem(storage,JSON.stringify(state))}catch{status('Draft storage unavailable. Copy your answers before closing.')}
- };
- ids.forEach((id,i)=>{
-  const p=$('poll'+id),v=el('div',p,null,'vote');v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
-  for(const c of 'KFX'){
-   const b=el('button',v,choices[c]);b.value=c;b.onclick=()=>{state.picked[i]=state.picked[i]===c?'-':c;refresh()}
-  }
-  const note=el('textarea',p);note.placeholder='Add a note';note.rows=2;note.maxLength=1200;note.setAttribute('aria-label',titles[i]+' notes');note.value=state.notes[id]||'';
-  note.oninput=()=>{state.notes[id]=note.value;refresh()}
- });
- for(let id of ['name','overall']){$(id).value=state[id];$(id).oninput=()=>{state[id]=$(id).value;refresh()}}
- const row=()=>({name:state.name.trim()||'Anonymous',ts:new Date().toISOString(),ids,answers:answers(),notes:{...state.notes},overall:state.overall});
- $('copy').onclick=async()=>{
-  const r=row(),txt=['Navy Pinstripe · 18 · Revisions',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
-  try{await navigator.clipboard.writeText(txt);status('Answers copied.')}
-  catch{const box=$('manual');box.hidden=false;box.value=txt;box.focus();box.select();status('Copy the selected answers below.')}
- };
- const b=$('submit');if(local)b.textContent='Save answers';
- $('visibility').textContent=local?'Saved in this browser only.':'Anyone with this link can see submitted answers. The same name updates only this round. Blank names use Anonymous.';
- b.onclick=async()=>{
-  b.disabled=true;status(local?'Saving…':'Sending…');let r=row();
-  try{await save(r);status(local?'Answers saved.':'Answers sent. Open Results to check them.')}
-  catch{status('Could not confirm your answers. Check Results, then retry or copy them.')}
-  finally{b.disabled=false}
- };
- refresh()
+/* Both the four-item history and the two-item revision use the original encrypted collection.
+   Only the revision owner below is editable. All other ciphertext stays byte-for-byte intact. */
+const slot='revision-2', labels={B2:'B vote',C2:'C vote',noteB2:'B note',noteC2:'C note',name:'Name',overall:'Overall notes'};
+const fields=Object.keys(labels);
+const blank=()=>({B2:'-',C2:'-',noteB2:'',noteC2:'',name:'',overall:''});
+const changed=(v,b)=>fields.some(f=>v[f]!==b[f]);
+const pending=s=>changed(s.value,s.base)||!!s.flight;
+const conflict=s=>Object.keys(s.conflicts).length>0;
+const effective=(v,id)=>v[id]!=='X'&&v['note'+id].trim()?'F':v[id];
+const votes=v=>ids.map(id=>effective(v,id)).join('');
+const fresh=()=>({format:1,base:blank(),value:blank(),conflicts:{},seen:false,exists:false,flight:null});
+const normalize=x=>({
+ B2:x.picked?.[0]??x.answers?.[0]??'-',C2:x.picked?.[1]??x.answers?.[1]??'-',
+ noteB2:x.notes?.B2||'',noteC2:x.notes?.C2||'',
+ name:x.displayName??(x.name==='Anonymous'?'':x.name||''),overall:x.overall||''
+});
+function ownIndex(rows){
+ const revision=r=>r.ids.join()===ids.join();
+ let index=rows.findIndex(r=>revision(r)&&r.slot===slot);
+ if(index<0)index=rows.findIndex(r=>revision(r)&&!r.slot&&r.name.trim().toLowerCase()==='anonymous');
+ return index;
 }
+function rowOf(v){
+ return {ids,slot,rev:crypto.randomUUID(),ts:new Date().toISOString(),name:v.name.trim()||'Anonymous',
+  displayName:v.name,picked:ids.map(id=>v[id]),answers:votes(v),
+  notes:Object.fromEntries(ids.map(id=>[id,v['note'+id]])),overall:v.overall};
+}
+async function send(db){
+ if(local){localStorage.setItem(storeID+':submissions',JSON.stringify(db));return}
+ const ctl=new AbortController(),deadline=setTimeout(()=>ctl.abort(),12000);
+ try{
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(db),cache:'no-store',signal:ctl.signal,keepalive:true});
+  if(!r.ok)throw Error('Write failed');
+ }finally{clearTimeout(deadline)}
+}
+function form(){
+ let memory=fresh(),durable=true,corrupt=false,busy=false,again=false,timer,retries=0;
+ const controls={},tab=document.querySelector('#autosave'),banner=$('notice');
+ const disk=()=>{
+  try{
+   const raw=localStorage.getItem(storage);
+   if(!raw)return memory;
+   const x=JSON.parse(raw);
+   if(x?.format===1&&x.base&&x.value&&x.conflicts&&fields.every(f=>typeof x.value[f]==='string'&&typeof x.base[f]==='string'))return x;
+   // Old drafts had no timestamp or last-read token. Reconcile them before the first write.
+   if(x?.picked?.length===2&&/^[KFX-]{2}$/.test(x.picked.join(''))){
+    const migrated=fresh();migrated.value=normalize(x);return migrated
+   }
+   throw Error('Unknown draft');
+  }catch(e){if(e.name!=='SecurityError')corrupt=true;durable=false;return memory}
+ };
+ const get=()=>durable?disk():memory;
+ function put(s){
+  memory=s;
+  if(!corrupt)try{localStorage.setItem(storage,JSON.stringify(s));durable=true}catch{durable=false}
+  return s
+ }
+ function status(label,mode=''){
+  tab.textContent=label;tab.dataset.mode=mode;
+  $('retry').hidden=mode!=='error';
+  const text=corrupt?'An earlier draft could not be read. Local storage has been left intact.':
+    !durable?'Browser storage is unavailable. Keep this page open until sync finishes.':
+    mode==='error'?(pending(memory)?'Saved on this device. Sync will retry automatically.':'Could not check for saved answers. Retrying automatically.'):'';
+  $('detail').textContent=text;banner.hidden=!text;
+ }
+ function draw(s){
+  for(const id of ids){
+   for(const b of controls[id].children)b.setAttribute('aria-pressed',String(b.value===effective(s.value,id)));
+  }
+  for(const f of fields.filter(f=>!ids.includes(f))){
+   const input=controls[f];if(input.value!==s.value[f])input.value=s.value[f]
+  }
+  $('tally').textContent=votes(s.value).replace(/-/g,'').length+' / 2 rated';
+  const box=$('conflicts');box.hidden=!conflict(s);box.replaceChildren();
+  if(conflict(s)){
+   el('h3',box,'Changes on another device');
+   el('p',box,'The saved answer has changed. Your draft is still here. Choose which version to keep.');
+   for(const f of Object.keys(s.conflicts)){
+    const line=el('div',box,null,'difference'),fmt=x=>ids.includes(f)?choices[x]:(x||'Blank');
+    el('strong',line,labels[f]);el('p',line,'Saved · '+fmt(s.base[f]));el('p',line,'This device · '+fmt(s.value[f]));
+    for(const keep of [false,true]){
+     const b=el('button',line,keep?'Use this device':'Use saved');
+     b.onclick=()=>{
+      const live=get();
+      if(live.base[f]!==s.base[f]||live.value[f]!==s.value[f])return draw(live);
+      if(!keep)live.value[f]=live.base[f];
+      delete live.conflicts[f];draw(put(live));schedule(0)
+     }
+    }
+   }
+  }
+ }
+ function settled(s){
+  if(conflict(s))status('Check changes','conflict');
+  else if(pending(s))status(durable?'Sync pending':'Saving…','pending');
+  else if(!s.seen)status('Checking…');
+  else if(local)status('This browser only');
+  else if(s.exists)status('Saved','ok');
+  else status('Autosave on')
+ }
+ function edit(f,value){
+  const s=get();s.value[f]=value;
+  if(value===s.base[f])delete s.conflicts[f];
+  draw(put(s));settled(s);$('message').textContent='';$('manual').hidden=true;
+  schedule(ids.includes(f)?160:520)
+ }
+ // Three-way merge by field. The last confirmed server row is the baseline.
+ // A pending write can already have landed even if its response was lost.
+ function reconcile(current){
+  const s=get(),remote=current?normalize(current):blank(),wasOurs=!!s.flight&&s.flight.rev===current?.rev;
+  if(s.exists&&!current)throw Error('Revision disappeared');
+  const before=wasOurs?s.flight.value:s.base;
+  for(const f of fields){
+   const draft=s.value[f],saved=remote[f];
+   if(wasOurs&&s.flight.blocked.includes(f)){
+    if(draft===saved)delete s.conflicts[f];
+    continue
+   }
+   if(draft===saved||draft===before[f]&&!s.conflicts[f]){
+    s.value[f]=saved;delete s.conflicts[f]
+   }else if(saved!==before[f]||(!s.seen&&current&&draft!==saved)){
+    s.conflicts[f]=true
+   }
+  }
+  s.base=remote;s.exists=!!current;s.seen=true;s.flight=null;
+  draw(put(s));return s
+ }
+ async function sync(){
+  if(!local&&!navigator.onLine)throw Error('Offline');
+  const first=await read(),idx=ownIndex(first.rows);
+  if(!local&&!first.rows.some(r=>r.ids.join()===prior.join()))throw Error('Originals missing');
+  let s=reconcile(first.rows[idx]);
+  const nextValue={...s.value},blocked=Object.keys(s.conflicts);
+  for(const f of blocked)nextValue[f]=s.base[f];
+  if(!changed(nextValue,s.base)){settled(s);return}
+  if(corrupt)throw Error('Unreadable draft');
+  const row=rowOf(nextValue),payload=local?row:await seal(row);
+  // This service stores a single document and has no conditional write primitive.
+  // Re-read immediately before writing, and abandon stale snapshots.
+  const latest=await read();
+  if(JSON.stringify(first.db)!==JSON.stringify(latest.db)){again=true;return}
+  const now=get();
+  if(changed(now.value,s.value)||changed(now.base,s.base)||JSON.stringify(now.conflicts)!==JSON.stringify(s.conflicts)){
+   again=true;return
+  }
+  const keep=latest.db.submissions.filter((_,i)=>i!==idx);
+  now.flight={rev:row.rev,value:nextValue,blocked};put(now);
+  status('Saving…','pending');
+  try{await send({...latest.db,submissions:[payload,...keep]})}catch{ /* A lost reply may still have reached the store. */ }
+  const after=await read(),recorded=after.rows[ownIndex(after.rows)];
+  if(recorded?.rev!==row.rev||changed(normalize(recorded),nextValue)||
+   !keep.every(v=>after.db.submissions.some(x=>JSON.stringify(v)===JSON.stringify(x))))throw Error('Unconfirmed');
+  s=reconcile(recorded);settled(s);
+  if(fields.some(f=>!s.conflicts[f]&&s.value[f]!==s.base[f]))again=true
+ }
+ async function start(){
+  if(busy){again=true;return}
+  busy=true;again=false;
+  try{
+   if(navigator.locks)await navigator.locks.request(storage+':sync',sync);else await sync();
+   retries=0;
+  }catch{
+   status(navigator.onLine?'Sync failed':'Offline','error');
+   schedule(Math.min(45000,1500*2**Math.min(retries++,5)))
+  }finally{busy=false;if(again)schedule(80)}
+ }
+ function schedule(ms){clearTimeout(timer);timer=setTimeout(start,ms)}
+ // Old answer fragments are not evidence of a newer edit. Keep the media deep link only.
+ history.replaceState(null,'',hash+(/^[1-7]$/.test(h.get('slide'))?'&slide='+h.get('slide'):''));
+ ids.forEach((id,i)=>{
+  const p=$('poll'+id),v=el('div',p,null,'vote');controls[id]=v;v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
+  for(const c of 'KFX'){
+   const b=el('button',v,choices[c]);b.value=c;b.onclick=()=>edit(id,get().value[id]===c?'-':c);
+  }
+  const note=el('textarea',p);note.placeholder='Add a note';note.rows=2;note.maxLength=1200;note.setAttribute('aria-label',titles[i]+' notes');
+  controls['note'+id]=note;note.oninput=()=>edit('note'+id,note.value)
+ });
+ for(const f of ['name','overall']){controls[f]=$(f);$(f).oninput=()=>edit(f,$(f).value)}
+ $('copy').onclick=async()=>{
+  const r=rowOf(get().value),txt=['Navy Pinstripe · 18 · Revisions',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
+  try{await navigator.clipboard.writeText(txt);$('message').textContent='Answers copied.'}
+  catch{const box=$('manual');box.hidden=false;box.value=txt;box.focus();box.select();$('message').textContent='Copy the selected answers below.'}
+ };
+ $('visibility').textContent=local?'Changes stay in this browser.':'Changes save automatically. Anyone with this link can read and edit the revisions.';
+ tab.onclick=()=>{if(conflict(get()))display($('conflicts'));else if(tab.dataset.mode==='error')schedule(0);else display($('send'))};
+ $('retry').onclick=()=>schedule(0);
+ window.addEventListener('storage',e=>{if(e.key===storage&&durable){const s=get();memory=s;draw(s);settled(s);if(pending(s)&&!conflict(s))schedule(700)}});
+ window.addEventListener('online',()=>schedule(0));
+ window.addEventListener('offline',()=>{if(!local)status('Offline','error')});
+ window.addEventListener('pageshow',()=>schedule(0));
+ window.addEventListener('focus',()=>schedule(50));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden||pending(get()))schedule(0)});
+ window.addEventListener('pagehide',()=>{if(pending(get()))start()});
+ memory=get();draw(memory);if(pending(memory))settled(memory);else status('Checking…');schedule(0)
+}
+
 async function results(){
  const {rows}=await read();
+ $('rows').replaceChildren();
  const revised=r=>r.ids.join()===ids.join();
  for(const current of [true,false]){
   const group=rows.filter(r=>revised(r)===current);
-  const total=group.length?group.length+' submitted · '+[...'KFX'].map(c=>group.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet';
+  const total=group.length?group.length+' saved · '+[...'KFX'].map(c=>group.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet';
   if(current)$('summary').replaceChildren();
   el('span',$('summary'),(current?'Revisions':'Originals')+' · '+total)
  }
@@ -208,7 +354,17 @@ async function run(){
  if($('results')){
   $('results').hidden=false;
   for(const a of [el('a',$('jumps'),'Review'),document.querySelector('.other')])a.href='./'+hash;
-  try{await results()}catch{$('summary').textContent='Could not load results. Reload to try again.'}
+  let fetching=false;
+  async function update(){
+   if(fetching)return;
+   fetching=true;
+   try{await results()}catch{$('summary').textContent='Unable to check saved answers. Reconnecting…';setTimeout(update,5000)}
+   finally{fetching=false}
+  }
+  window.addEventListener('online',update);
+  window.addEventListener('pageshow',update);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()});
+  await update()
  }else{
   $('board').hidden=false;document.querySelector('.other').href='results.html'+hash;media();form()
  }

@@ -2,16 +2,19 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive,noimageindex"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://textdb.dev; img-src blob:; media-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>18 · Navy Pinstripe</title><link rel="stylesheet" href="style.css?v=r2"><script defer src="app.js?v=r2"></script></head>
+<title>18 · Navy Pinstripe</title><link rel="stylesheet" href="style.css?v=save18a"><script defer src="app.js?v=save18a"></script></head>
 <body><nav><div><strong>VENTURE <em>18</em></strong><div id="jumps"></div></div></nav>
 <main><p id="lock" role="status">Opening review…</p><div hidden id="board">
 <header><h1>Navy Pinstripe</h1><span id="tally"></span></header>
+<div id="notice" hidden><span id="detail" role="status"></span> <button id="retry" hidden>Retry now</button></div>
+<section id="conflicts" hidden></section>
 <div class="line round"><h2>Revised cuts</h2><a id="show-old">View originals</a></div>
+<p id="auto-hint" class="hint">Votes and notes save automatically. A note flags the edit unless you choose Kill.</p>
 <div id="films"></div>
-<section id="send"><h2>Feedback on the revisions</h2><p class="hint">Adding a note flags the item unless you picked Kill. Clear the note to restore your choice.</p>
+<section id="send"><h2>Overall feedback</h2>
 <div class="pair"><label>Name <small>optional</small><input id="name" autocomplete="off" placeholder="Anonymous" maxlength="48"></label><label>Overall notes<textarea id="overall" maxlength="1600" rows="2"></textarea></label></div>
 <p class="hint" id="visibility"></p>
-<div class="actions"><button id="submit">Send answers</button><button id="copy">Copy answers</button><a class="other">Results</a></div>
+<div class="actions"><button id="copy">Copy answers</button><a class="other">Results</a></div>
 <p role="status" id="message"></p><textarea id="manual" readonly hidden aria-label="Copy this text"></textarea></section>
 <details id="previous"><summary>Carousel and original edits</summary>
 <div id="set">
