@@ -2,10 +2,11 @@
 const $=id=>document.getElementById(id),all=q=>Array.from(document.querySelectorAll(q));
 const el=(tag,parent,text,cl)=>{let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cl)e.className=cl;if(parent)parent.append(e);return e};
 const h=new URLSearchParams(location.hash.slice(1)), k=h.get('k'), hash='#k='+k;
-const ids=['B2','C2'],titles=['B · Solo','C · Matching'];
+const round=h.get('round')==='2'?2:3;
+const ids=['B'+round,'C'+round],archived=round===3?['B2','C2']:['B3','C3'],titles=['B · Solo','C · Matching'];
 const prior=['Carousel','A','B','C'],originalTitles=['Carousel','A · The Bill','B · Open to Buttoned','C · Matching'];
 const slides=['01','02','03','04','05','06','07'],names=['The duo','Carpet','Duffel','Studio flash','Embroidery','White embroidery','Shoulder bag'];
-const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storeID='paulqc:navy18', storage=storeID+':r2',local=['localhost','127.0.0.1'].includes(location.hostname);
+const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storeID='paulqc:navy18', storage=storeID+':r'+round,local=['localhost','127.0.0.1'].includes(location.hostname);
 const enc=x=>new TextEncoder().encode(x),decode=b=>new TextDecoder().decode(b);
 let key,assets,endpoint;
 async function openBytes(b,id){
@@ -37,7 +38,7 @@ async function read(){
  else db=await readRemote();
  if(!Array.isArray(db?.submissions))throw Error('Invalid');
  const rows=await Promise.all(db.submissions.map(async v=>local?v:JSON.parse(decode(await openBytes(Uint8Array.from(atob(v),x=>x.charCodeAt(0)),'vote')))));
- if(!rows.every(r=>typeof r?.name==='string'&&Array.isArray(r.ids)&&((r.ids.join()===prior.join()&&/^[KFX-]{4}$/.test(r.answers))||(r.ids.join()===ids.join()&&/^[KFX-]{2}$/.test(r.answers)))&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
+ if(!rows.every(r=>typeof r?.name==='string'&&Array.isArray(r.ids)&&((r.ids.join()===prior.join()&&/^[KFX-]{4}$/.test(r.answers))||([ids.join(),archived.join()].includes(r.ids.join())&&/^[KFX-]{2}$/.test(r.answers)))&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
  return {db,rows}
 }
 function jump(text,func,label){
@@ -71,7 +72,7 @@ function media(){
  function archive(){
   if(requested)return;
   requested=true;
-  queueFiles(['04p','04','01','02','03','05','06','07','Ap','Bp','Cp','A','B','C'])
+  queueFiles(['04p','04','01',...archived.map(id=>id+'p'),'02','03','05','06','07','Ap','Bp','Cp',...archived,'A','B','C'])
  }
  function openOld(){previous.open=true;archive()}
  function toOld(){openOld();display(previous)}
@@ -82,22 +83,22 @@ function media(){
  const linkTo=(a,f)=>{a.href=hash;a.onclick=e=>{e.preventDefault();f()}};
  linkTo($('show-old'),toOld);linkTo($('back'),()=>display($('films')));
  function film(id,old){
-  const root=targets[id]=el('article',$(old?'archive':'films')),l=el('div',root,null,'line');
+  const root=targets[id]=el('article',$(old?(archived.includes(id)?'earlier':'archive'):'films')),l=el('div',root,null,'line');
   root.id='film'+id;
-  el('h3',l,old?originalTitles[prior.indexOf(id)]:titles[ids.indexOf(id)]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
+  el('h3',l,old&&!archived.includes(id)?originalTitles[prior.indexOf(id)]:titles[id[0]==='B'?0:1]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
   viewer(id,root,true);root.append(parts[id].link);
   if(id!=='A'){
-   const a=el('a',parts[id].link,old?'Revision':'Original');
-   linkTo(a,()=>{if(!old)openOld();display(targets[old?id+'2':id[0]])})
+   const a=el('a',parts[id].link,old?'Current':(round===3?'Round 2':'Round 3'));
+   linkTo(a,()=>{if(!old)openOld();display(targets[old?id[0]+round:id[0]+(5-round)])})
   }
   if(!old)el('div',root).id='poll'+id;
-  jump(old?id+'¹':titles[ids.indexOf(id)],()=>{if(old)openOld();display(root);parts[id].v.focus({preventScroll:true})},(old?'Original ':'Revision ')+id[0]);
+  jump(old?(archived.includes(id)?id:id+'¹'):titles[ids.indexOf(id)],()=>{if(old)openOld();display(root);parts[id].v.focus({preventScroll:true})},(old?'Original ':'Revision ')+id[0]);
  }
  for(const id of ids)film(id,false);
  const status=jump('Checking…',()=>display($('send')));
  status.id='autosave';status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
  el('a',$('jumps'),'Results').href='results.html'+hash;
- jump('Originals',toOld);
+ jump('History',toOld);
  const onSlide=i=>{openOld();go(i);display($('set'))};
  slides.forEach((id,i)=>{
   viewer(id,sc,i===3);
@@ -109,7 +110,7 @@ function media(){
  sc.onkeydown=e=>{if(e.target===sc&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();go(index+(e.key==='ArrowLeft'?-1:1))}};
  sc.onscroll=()=>{if(!sc.clientWidth)return;let i=Math.min(6,Math.max(0,Math.round(sc.scrollLeft/sc.clientWidth)));if(i!==index)show(i)};
  new ResizeObserver(()=>{if(sc.clientWidth)go(index)}).observe(sc);go(0);
- for(const id of prior.slice(1))film(id,true);
+ for(const id of [...archived,...prior.slice(1)])film(id,true);
  const load=async code=>{
   const id=code.replace('p',''),ref=parts[id],poster=code!==id;
   try{
@@ -125,15 +126,16 @@ function media(){
  function queueFiles(queue){
   for(let i=0;i<4;i++)(async()=>{while(queue.length)await load(queue.shift())})()
  }
- queueFiles(['B2p','C2p','B2','C2']);
+ queueFiles([...ids.map(id=>id+'p'),...ids]);
  const i=Number(h.get('slide'))-1;
  if(Number.isInteger(i)&&i>=0&&i<7)setTimeout(()=>onSlide(i),30)
 }
 /* Both the four-item history and the two-item revision use the original encrypted collection.
    Only the revision owner below is editable. All other ciphertext stays byte-for-byte intact. */
-const slot='revision-2', labels={B2:'B vote',C2:'C vote',noteB2:'B note',noteC2:'C note',name:'Name',overall:'Overall notes'};
+const slot='revision-'+round, [bid,cid]=ids;
+const labels={[bid]:'B vote',[cid]:'C vote',['note'+bid]:'B note',['note'+cid]:'C note',name:'Name',overall:'Overall notes'};
 const fields=Object.keys(labels);
-const blank=()=>({B2:'-',C2:'-',noteB2:'',noteC2:'',name:'',overall:''});
+const blank=()=>({[bid]:'-',[cid]:'-',['note'+bid]:'',['note'+cid]:'',name:'',overall:''});
 const changed=(v,b)=>fields.some(f=>v[f]!==b[f]);
 const pending=s=>changed(s.value,s.base)||!!s.flight;
 const conflict=s=>Object.keys(s.conflicts).length>0;
@@ -141,8 +143,8 @@ const effective=(v,id)=>v[id]!=='X'&&v['note'+id].trim()?'F':v[id];
 const votes=v=>ids.map(id=>effective(v,id)).join('');
 const fresh=()=>({format:1,base:blank(),value:blank(),conflicts:{},seen:false,exists:false,flight:null});
 const normalize=x=>({
- B2:x.picked?.[0]??x.answers?.[0]??'-',C2:x.picked?.[1]??x.answers?.[1]??'-',
- noteB2:x.notes?.B2||'',noteC2:x.notes?.C2||'',
+ [bid]:x.picked?.[0]??x.answers?.[0]??'-',[cid]:x.picked?.[1]??x.answers?.[1]??'-',
+ ['note'+bid]:x.notes?.[bid]||'',['note'+cid]:x.notes?.[cid]||'',
  name:x.displayName??(x.name==='Anonymous'?'':x.name||''),overall:x.overall||''
 });
 function ownIndex(rows){
@@ -233,7 +235,7 @@ function form(){
  function edit(f,value){
   const s=get();s.value[f]=value;
   if(value===s.base[f])delete s.conflicts[f];
-  draw(put(s));settled(s);$('message').textContent='';$('manual').hidden=true;
+  draw(put(s));settled(s);copyButtons.forEach(b=>b.reset());
   schedule(ids.includes(f)?160:520)
  }
  // Three-way merge by field. The last confirmed server row is the baseline.
@@ -298,7 +300,7 @@ function form(){
  }
  function schedule(ms){clearTimeout(timer);timer=setTimeout(start,ms)}
  // Old answer fragments are not evidence of a newer edit. Keep the media deep link only.
- history.replaceState(null,'',hash+(/^[1-7]$/.test(h.get('slide'))?'&slide='+h.get('slide'):''));
+ history.replaceState(null,'',hash+(round===2?'&round=2':'')+(/^[1-7]$/.test(h.get('slide'))?'&slide='+h.get('slide'):''));
  ids.forEach((id,i)=>{
   const p=$('poll'+id),v=el('div',p,null,'vote');controls[id]=v;v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
   for(const c of 'KFX'){
@@ -308,11 +310,15 @@ function form(){
   controls['note'+id]=note;note.oninput=()=>edit('note'+id,note.value)
  });
  for(const f of ['name','overall']){controls[f]=$(f);$(f).oninput=()=>edit(f,$(f).value)}
- $('copy').onclick=async()=>{
-  const r=rowOf(get().value),txt=['Navy Pinstripe · 18 · Revisions',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
-  try{await navigator.clipboard.writeText(txt);$('message').textContent='Answers copied.'}
-  catch{const box=$('manual');box.hidden=false;box.value=txt;box.focus();box.select();$('message').textContent='Copy the selected answers below.'}
- };
+ const copyButtons=[$('copy-top'),$('copy-bottom')].map(host=>copyControl(host,()=>printable(rowOf(get().value))));
+ if(round===2){
+  $('edit-label').textContent='Round 2 · Earlier edits';$('other-round').textContent='Round 3 · Music edits';
+  $('recover').hidden=false;$('recover').href=hash;$('recover').textContent='Back to the music edits';
+  $('recover').onclick=e=>{e.preventDefault();location.replace('./'+hash);location.reload()}
+ }else if(legacyDraft()){
+  $('recover').hidden=false;$('recover').href=hash+'&round=2';
+  $('recover').onclick=e=>{e.preventDefault();location.replace('./'+hash+'&round=2');location.reload()}
+ }
  $('visibility').textContent=local?'Changes stay in this browser.':'Changes save automatically. Anyone with this link can read and edit the revisions.';
  tab.onclick=()=>{if(conflict(get()))display($('conflicts'));else if(tab.dataset.mode==='error')schedule(0);else display($('send'))};
  $('retry').onclick=()=>schedule(0);
@@ -326,34 +332,87 @@ function form(){
  memory=get();draw(memory);if(pending(memory))settled(memory);else status('Checking…');schedule(0)
 }
 
+const roundNames={1:'Originals',2:'Solo and Matching',3:'Music edits'};
+const byRound={1:prior,2:['B2','C2'],3:['B3','C3']};
+const roundOf=r=>Number(Object.keys(byRound).find(n=>byRound[n].join()===r.ids.join()));
+const itemName=(id,n)=>n===1?originalTitles[prior.indexOf(id)]:(id[0]==='B'?'Solo':'Matching');
+function safePlain(raw){
+ let s=String(raw??'');
+ for(const secret of [k,endpoint])if(secret)s=s.split(secret).join('[private]');
+ return s.replace(/(?:[a-z][a-z0-9+.\-]*:\/\/|www\.|(?:[\w.-]+\.)?(?:github\.io|textdb\.dev)\/|applenotes:|mailto:|data:|blob:)\S+/gi,'[link removed]')
+  .replace(/(?:\b(?:bearer|access_token|token|secret|api[_-]?key|password|passcode|auth|signature)\b\s*[:= ]\s*|(?:^|[#?&\s])(?:k|r|key|code|sig)\s*=\s*)[^\s]+/gi,' [private]')
+  .replace(/\b(?:[a-f\d]{24,}|[\w-]{32,}|[\w-]{14,}\.[\w-]+\.[\w-]+)\b/gi,'[private]');
+}
+function printable(r){
+ const n=roundOf(r),lines=['Venture Archives · Navy Pinstripe · ⭐[18]','Round '+n+' · '+roundNames[n],r.name||'Anonymous',''];
+ r.ids.forEach((id,i)=>{
+  const label=n===1&&id!=='Carousel'?itemName(id,n):id==='Carousel'?'Carousel':id+' · '+itemName(id,n);
+  const score=r.scores?.[id]??r.scores?.[i]??r.ratings?.[id]??r.ratings?.[i];
+  lines.push([label,r.answers[i]==='-'?'Unrated':choices[r.answers[i]],score!=null?'Score '+score:'',r.notes?.[id]].filter(Boolean).join(' · '));
+ });
+ if(r.overall)lines.push('','Overall · '+r.overall);
+ return safePlain(lines.join('\n'))
+}
+function copyControl(host,getText){
+ const group=el('div',host,null,'copy-group'),button=el('button',group,'Copy answers'),feedback=el('span',group,'','copy-status');
+ feedback.setAttribute('role','status');
+ const fallback=el('textarea',group);fallback.hidden=true;fallback.readOnly=true;fallback.rows=7;fallback.setAttribute('aria-label','Select and copy answers');
+ const select=()=>{fallback.focus();fallback.select();fallback.setSelectionRange(0,fallback.value.length)};
+ fallback.onclick=select;
+ button.onclick=async()=>{
+  const text=getText();
+  fallback.hidden=true;
+  if(!text){feedback.textContent='No answers to copy.';return}
+  try{await navigator.clipboard.writeText(text);feedback.textContent='Answers copied.'}
+  catch{
+   fallback.value=text;fallback.hidden=false;
+   feedback.textContent='Text selected. Tap and hold, then choose Copy.';
+   select();fallback.scrollIntoView({block:'nearest'})
+  }
+ };
+ return {button,reset:()=>{feedback.textContent='';fallback.hidden=true;fallback.value=''}}
+}
+function legacyDraft(){
+ try{
+  const x=JSON.parse(localStorage.getItem(storeID+':r2'));
+  if(!x)return false;
+  if(x.format===1)return !!x.flight||Object.keys(x.conflicts||{}).length>0||Object.keys(x.value).some(f=>x.value[f]!==x.base[f]);
+  return x.picked?.some(v=>v!=='-')||Object.values(x.notes||{}).some(Boolean)||!!x.overall
+ }catch{return false}
+}
+
+let displayRows=[];
 async function results(){
  const {rows}=await read();
  $('rows').replaceChildren();
- const revised=r=>r.ids.join()===ids.join();
- for(const current of [true,false]){
-  const group=rows.filter(r=>revised(r)===current);
-  const total=group.length?group.length+' saved · '+[...'KFX'].map(c=>group.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet';
-  if(current)$('summary').replaceChildren();
-  el('span',$('summary'),(current?'Revisions':'Originals')+' · '+total)
+ displayRows=rows.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts));
+ $('summary').replaceChildren();
+ for(const n of [3,2,1]){
+  const group=rows.filter(r=>roundOf(r)===n);
+  const total=group.length?group.length+' saved · '+[...'KFX'].map(c=>group.reduce((sum,r)=>sum+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet';
+  const info=el('span',$('summary'));el('strong',info,'Round '+n+' · '+roundNames[n]);info.append(document.createTextNode(total))
  }
- rows.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts)).forEach(r=>{
-  const p=el('section',$('rows'));el('h2',p,r.name+' · '+(revised(r)?'Revisions':'Originals'));
+ $('copy-results').hidden=!rows.length;
+ displayRows.forEach(r=>{
+  const p=el('section',$('rows'));el('h2',p,r.name+' · Round '+roundOf(r));
   el('small',p,new Date(r.ts).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}));
   const t=el('table',p),head=el('tr',el('thead',t));for(let c of ['Item','Vote','Notes'])el('th',head,c);
   const body=el('tbody',t);
-  r.ids.forEach((id,i)=>{let tr=el('tr',body);el('td',tr,(revised(r)?titles:originalTitles)[i]);el('td',tr,choices[r.answers[i]]);el('td',tr,r.notes[id]||'','note')});
-  if(r.overall)el('p',p,r.overall,'note')
+  r.ids.forEach((id,i)=>{let tr=el('tr',body);el('td',tr,roundOf(r)===1?originalTitles[i]:id+' · '+itemName(id,roundOf(r)));const score=r.scores?.[id]??r.scores?.[i]??r.ratings?.[id]??r.ratings?.[i];el('td',tr,choices[r.answers[i]]+(score==null?'':' · '+score));el('td',tr,r.notes[id]||'','note')});
+  if(r.overall)el('p',p,r.overall,'note');
+  copyControl(p,()=>printable(r))
  })
 }
 async function run(){
  if(!/^[0-9a-f]{64}$/.test(k))return $('lock').textContent='Open the complete review link to see this round.';
  key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
  const info=JSON.parse(decode(await file('index')));assets=info.assets;endpoint=info.store;
- Object.assign(assets,{B2:{file:'B - Solo.mp4',w:1080,h:1920,duration:6.4},C2:{file:'C - Matching.mp4',w:1080,h:1920,duration:329/60}});
+ Object.assign(assets,{B3:{file:'B3 - Solo.mp4',w:1080,h:1920,duration:578/60},C3:{file:'C3 - Matching.mp4',w:1080,h:1920,duration:578/60},B2:{file:'B - Solo.mp4',w:1080,h:1920,duration:6.4},C2:{file:'C - Matching.mp4',w:1080,h:1920,duration:329/60}});
  $('lock').hidden=true;
  if($('results')){
   $('results').hidden=false;
   for(const a of [el('a',$('jumps'),'Review'),document.querySelector('.other')])a.href='./'+hash;
+  copyControl($('copy-results'),()=>displayRows.map(printable).join('\n\n'));
   let fetching=false;
   async function update(){
    if(fetching)return;
