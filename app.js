@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),all=q=>Array.from(document.querySelector
 const el=(tag,parent,text,cl)=>{let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cl)e.className=cl;if(parent)parent.append(e);return e};
 const h=new URLSearchParams(location.hash.slice(1)), k=h.get('k'), hash='#k='+k;
 const ids=['Carousel','A','B','C'], titles=['Carousel','A · The Bill','B · Open to Buttoned','C · Matching'];
-const slides=['01','02','03','04','05','06','07'],names=['The duo','Carpet','Duffel','The Bill','Embroidery','White embroidery','Shoulder bag'];
+const slides=['01','02','03','04','05','06','07'],names=['The duo','Carpet','Duffel','Studio flash','Embroidery','White embroidery','Shoulder bag'];
 const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storage='paulqc:navy18',local=['localhost','127.0.0.1'].includes(location.hostname);
 const enc=x=>new TextEncoder().encode(x),decode=b=>new TextDecoder().decode(b);
 let key,assets,endpoint;
@@ -11,7 +11,7 @@ async function openBytes(b,id){
  return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc(id)},key,b.slice(12))
 }
 async function file(id){
- const r=await fetch('media/'+id+'.bin');if(!r.ok)throw Error('Load');
+ const r=await fetch('media/'+id+'.bin'+(['04','04p','index'].includes(id)?'?v=studio1':''));if(!r.ok)throw Error('Load');
  return openBytes(await r.arrayBuffer(),id)
 }
 async function seal(row){
@@ -86,7 +86,7 @@ function media(){
  $('prev').onclick=()=>go(index-1);$('next').onclick=()=>go(index+1);
  sc.onkeydown=e=>{if(e.target===sc&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();go(index+(e.key==='ArrowLeft'?-1:1))}};
  sc.onscroll=()=>{let i=Math.min(6,Math.max(0,Math.round(sc.scrollLeft/sc.clientWidth)));if(i!==index)show(i)};
- new ResizeObserver(()=>go(index)).observe(sc);go(0);
+ new ResizeObserver(()=>go(index)).observe(sc);go(h.get('slide')==='4'?3:0);
  for(const id of ids.slice(1)){
   const root=el('article',$('films')),l=el('div',root,null,'line');
   el('h3',l,titles[ids.indexOf(id)]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
@@ -108,7 +108,7 @@ function media(){
    const retry=el('button',ref.link,'Retry');retry.onclick=()=>{retry.remove();load(code)}
   }
  };
- const queue=['01','04p','Ap','Bp','Cp','02','03','05','06','07','04','A','B','C'];
+ const queue=['04p','01','04','02','03','05','06','07','Ap','Bp','Cp','A','B','C'];
  for(let i=0;i<4;i++)(async()=>{while(queue.length)await load(queue.shift())})()
 }
 function form(){
