@@ -11,7 +11,7 @@ async function openBytes(b,id){
  return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc(id)},key,b.slice(12))
 }
 async function file(id){
- const r=await fetch('media/'+id+'.bin'+(['04','04p','index'].includes(id)?'?v=studio1':''));if(!r.ok)throw Error('Load');
+ const r=await fetch('media/'+id+'.bin'+(['04','04p','index'].includes(id)?'?v=studio2':''));if(!r.ok)throw Error('Load');
  return openBytes(await r.arrayBuffer(),id)
 }
 async function seal(row){
