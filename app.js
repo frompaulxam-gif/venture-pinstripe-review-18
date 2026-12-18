@@ -1,0 +1,167 @@
+'use strict';
+const $=id=>document.getElementById(id),all=q=>Array.from(document.querySelectorAll(q));
+const el=(tag,parent,text,cl)=>{let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cl)e.className=cl;if(parent)parent.append(e);return e};
+const h=new URLSearchParams(location.hash.slice(1)), k=h.get('k'), hash='#k='+k;
+const ids=['Carousel','A','B','C'], titles=['Carousel','A · The Bill','B · Open to Buttoned','C · Matching'];
+const slides=['01','02','03','04','05','06','07'],names=['The duo','Carpet','Duffel','The Bill','Embroidery','White embroidery','Shoulder bag'];
+const choices={K:'Keep',F:'Flag',X:'Kill','-':'—'}, storage='paulqc:navy18',local=['localhost','127.0.0.1'].includes(location.hostname);
+const enc=x=>new TextEncoder().encode(x),decode=b=>new TextDecoder().decode(b);
+let key,assets,endpoint;
+async function openBytes(b,id){
+ return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc(id)},key,b.slice(12))
+}
+async function file(id){
+ const r=await fetch('media/'+id+'.bin');if(!r.ok)throw Error('Load');
+ return openBytes(await r.arrayBuffer(),id)
+}
+async function seal(row){
+ const iv=crypto.getRandomValues(new Uint8Array(12)), data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc('vote')},key,enc(JSON.stringify(row)));
+ return btoa(String.fromCharCode(...iv,...new Uint8Array(data)))
+}
+async function read(){
+ let db;
+ if(local)db=JSON.parse(localStorage.getItem(storage+':submissions')||'{"submissions":[]}');
+ else{
+  const r=await fetch(endpoint,{cache:'no-store'});if(!r.ok)throw Error('Read');
+  db=await r.json()
+ }
+ if(!Array.isArray(db?.submissions))throw Error('Invalid');
+ const rows=await Promise.all(db.submissions.map(async v=>local?v:JSON.parse(decode(await openBytes(Uint8Array.from(atob(v),x=>x.charCodeAt(0)),'vote')))));
+ if(!rows.every(r=>typeof r?.name==='string'&&r?.ids?.join()==ids.join()&&/^[KFX-]{4}$/.test(r.answers)&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
+ return {db,rows}
+}
+async function save(row){
+ const {db,rows}=await read(),lower=x=>x.name.trim().toLowerCase();
+ db.submissions=db.submissions.filter((_,i)=>lower(rows[i])!==lower(row));
+ db.submissions.unshift(local?row:await seal(row));
+ if(local)localStorage.setItem(storage+':submissions',JSON.stringify(db));
+ else{
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db)});
+  if(!r.ok)throw Error('Send')
+ }
+ const again=await read();
+ if(!rows.filter(x=>lower(x)!==lower(row)).every(v=>again.rows.some(x=>JSON.stringify(x)===JSON.stringify(v)))||!again.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)))throw Error('Verify')
+}
+function jump(text,func,label){
+ const a=el('a',$('jumps'),text);a.href=hash;if(label)a.setAttribute('aria-label',label);
+ a.onclick=e=>{e.preventDefault();func()};return a
+}
+function display(e){e.scrollIntoView({block:'start'})}
+function media(){
+ const sc=$('scenes'),thumbs=[],navs=[],parts={};let index=0;
+ const viewer=(id,root,isVideo)=>{
+  const item=assets[id],a=el('a',null,'Open'),dl=el('a',null,'Download'),link=el('div',null,null,'links');
+  link.append(a,dl);a.target='_blank';a.rel='noopener';dl.download=item.file;
+  let wrap,v;
+  if(isVideo){v=el('video',root);v.playsInline=true;v.controls=true;v.preload='metadata';v.setAttribute('aria-label',item.file.slice(0,-4));v.onplay=()=>all('video').forEach(y=>{if(v!==y)y.pause()})}
+  else{wrap=el('a',root);wrap.target='_blank';wrap.rel='noopener';v=el('img',wrap);v.alt=names[slides.indexOf(id)]}
+  v.width=item.w;v.height=item.h;
+  parts[id]={link,a,dl,wrap,v,thumb:null};
+ };
+ const show=i=>{
+  if(i!==3)parts['04'].v.pause();index=i;
+  $('count').textContent=slides[i]+' / 07';$('next').disabled=i===6;$('prev').disabled=!i;
+  $('caption').replaceChildren(el('span',null,names[i]),parts[slides[i]].link);
+  thumbs.forEach((b,j)=>{for(const a of [b,navs[j]])a.setAttribute('aria-current',String(j===i))});
+ };
+ const go=i=>{if(i<0||i>6)return;sc.scrollLeft=i*sc.clientWidth;show(i)};
+ jump('Carousel',()=>display($('set')));
+ slides.forEach((id,i)=>{
+  viewer(id,sc,i===3);
+  const b=el('button',$('strip'));b.setAttribute('aria-label','Slide '+id+' · '+names[i]);b.onclick=()=>go(i);
+  const img=el('img',b);img.alt=i===3?'Video':id;parts[id].thumb=img;thumbs.push(b);
+  navs.push(jump(String(i+1),()=>{go(i);display($('set'))},'Slide '+id))
+ });
+ $('prev').onclick=()=>go(index-1);$('next').onclick=()=>go(index+1);
+ sc.onkeydown=e=>{if(e.target===sc&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();go(index+(e.key==='ArrowLeft'?-1:1))}};
+ sc.onscroll=()=>{let i=Math.min(6,Math.max(0,Math.round(sc.scrollLeft/sc.clientWidth)));if(i!==index)show(i)};
+ new ResizeObserver(()=>go(index)).observe(sc);go(0);
+ for(const id of ids.slice(1)){
+  const root=el('article',$('films')),l=el('div',root,null,'line');
+  el('h3',l,titles[ids.indexOf(id)]);el('span',l,+assets[id].duration.toFixed(2)+' s','time');
+  viewer(id,root,true);root.append(parts[id].link);
+  el('div',root).id='poll'+id;
+  jump(id,()=>{display(root);parts[id].v.focus({preventScroll:true})})
+ }
+ jump(local?'Save':'Send',()=>display($('send')));
+ el('a',$('jumps'),'Results').href='results.html'+hash;
+ const load=async code=>{
+  const id=code.replace('p',''),ref=parts[id],poster=code!==id;
+  try{
+   const type=poster?'image/jpeg':ref.wrap?'image/png':'video/mp4';
+   const src=URL.createObjectURL(new Blob([await file(code)],{type}));
+   if(poster)ref.v.poster=src;
+   else{ref.a.href=ref.dl.href=ref.v.src=src;if(ref.wrap)ref.wrap.href=src}
+   if(ref.thumb&&(poster||ref.wrap))ref.thumb.src=src
+  }catch{
+   const retry=el('button',ref.link,'Retry');retry.onclick=()=>{retry.remove();load(code)}
+  }
+ };
+ const queue=['01','04p','Ap','Bp','Cp','02','03','05','06','07','04','A','B','C'];
+ for(let i=0;i<4;i++)(async()=>{while(queue.length)await load(queue.shift())})()
+}
+function form(){
+ let state={picked:['-','-','-','-'],notes:{},name:'',overall:''};
+ try{let d=JSON.parse(localStorage.getItem(storage));if(d?.picked?.length===4)state=d}catch{}
+ const effective=i=>state.picked[i]!=='X'&&state.notes[ids[i]]?.trim()?'F':state.picked[i];
+ const answers=()=>ids.map((_,i)=>effective(i)).join('');
+ if(/^[KFX-]{4}$/.test(h.get('r'))&&answers()!==h.get('r'))state.picked=[...h.get('r')];
+ const status=s=>$('message').textContent=s;
+ const refresh=()=>{
+  const r=answers();$('tally').textContent=r.replace(/-/g,'').length+' / 4 rated';
+  all('.vote').forEach((box,i)=>Array.from(box.children).forEach(b=>b.setAttribute('aria-pressed',String(b.value===r[i]))));
+  history.replaceState(null,'',hash+(r==='----'?'':'&r='+r));
+  status('');$('manual').hidden=true;
+  try{localStorage.setItem(storage,JSON.stringify(state))}catch{status('Draft storage unavailable. Copy your answers before closing.')}
+ };
+ ids.forEach((id,i)=>{
+  const p=$(i?'poll'+id:'group'),v=el('div',p,null,'vote');v.setAttribute('role','group');v.setAttribute('aria-label',titles[i]);
+  for(const c of 'KFX'){
+   const b=el('button',v,choices[c]);b.value=c;b.onclick=()=>{state.picked[i]=state.picked[i]===c?'-':c;refresh()}
+  }
+  const note=el('textarea',p);note.placeholder='Add a note';note.rows=2;note.maxLength=1200;note.setAttribute('aria-label',titles[i]+' notes');note.value=state.notes[id]||'';
+  note.oninput=()=>{state.notes[id]=note.value;refresh()}
+ });
+ for(let id of ['name','overall']){$(id).value=state[id];$(id).oninput=()=>{state[id]=$(id).value;refresh()}}
+ const row=()=>({name:state.name.trim()||'Anonymous',ts:new Date().toISOString(),ids,answers:answers(),notes:{...state.notes},overall:state.overall});
+ $('copy').onclick=async()=>{
+  const r=row(),txt=['Navy Pinstripe · 18',r.name,...ids.map((id,i)=>[titles[i],choices[r.answers[i]],r.notes[id]].filter(Boolean).join(' · ')),r.overall].filter(Boolean).join('\n');
+  try{await navigator.clipboard.writeText(txt);status('Answers copied.')}
+  catch{const box=$('manual');box.hidden=false;box.value=txt;box.focus();box.select();status('Copy the selected answers below.')}
+ };
+ const b=$('submit');if(local)b.textContent='Save answers';
+ $('visibility').textContent=local?'Saved in this browser only.':'Anyone with this link can see submitted answers. Using the same name replaces that entry. Blank names use Anonymous.';
+ b.onclick=async()=>{
+  b.disabled=true;status(local?'Saving…':'Sending…');let r=row();
+  try{await save(r);status(local?'Answers saved.':'Answers sent. Open Results to check them.')}
+  catch{status('Could not confirm your answers. Check Results, then retry or copy them.')}
+  finally{b.disabled=false}
+ };
+ refresh()
+}
+async function results(){
+ const {rows}=await read();
+ $('summary').textContent=rows.length?rows.length+' submitted · '+[...'KFX'].map(c=>rows.reduce((n,r)=>n+r.answers.split(c).length-1,0)+' '+choices[c]).join(' · '):'No answers yet.';
+ rows.sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts)).forEach(r=>{
+  const p=el('section',$('rows'));el('h2',p,r.name);
+  el('small',p,new Date(r.ts).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}));
+  const t=el('table',p),head=el('tr',el('thead',t));for(let c of ['Item','Vote','Notes'])el('th',head,c);
+  const body=el('tbody',t);
+  ids.forEach((id,i)=>{let tr=el('tr',body);el('td',tr,titles[i]);el('td',tr,choices[r.answers[i]]);el('td',tr,r.notes[id]||'','note')});
+  if(r.overall)el('p',p,r.overall,'note')
+ })
+}
+async function run(){
+ if(!/^[0-9a-f]{64}$/.test(k))return $('lock').textContent='Open the complete review link to see this round.';
+ key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
+ const info=JSON.parse(decode(await file('index')));assets=info.assets;endpoint=info.store;
+ $('lock').hidden=true;
+ if($('results')){
+  $('results').hidden=false;
+  for(const a of [el('a',$('jumps'),'Review'),document.querySelector('.other')])a.href='./'+hash;
+  try{await results()}catch{$('summary').textContent='Could not load results. Reload to try again.'}
+ }else{
+  $('board').hidden=false;document.querySelector('.other').href='results.html'+hash;media();form()
+ }
+}
+run().catch(()=>{$('lock').hidden=false;$('lock').textContent='Unable to open this round. Check the full link and reload.'});
