@@ -18,13 +18,22 @@ async function seal(row){
  const iv=crypto.getRandomValues(new Uint8Array(12)), data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc('vote')},key,enc(JSON.stringify(row)));
  return btoa(String.fromCharCode(...iv,...new Uint8Array(data)))
 }
+async function readRemote(){
+ for(let n=0;n<3;n++){
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),14000);
+  try{
+   const r=await fetch(endpoint,{cache:'no-store',signal:control.signal});
+   if(!r.ok)throw Error('Read');
+   return await r.json()
+  }catch(e){if(n===2)throw e}
+  finally{clearTimeout(timer)}
+  await new Promise(done=>setTimeout(done,700*(n+1)))
+ }
+}
 async function read(){
  let db;
  if(local)db=JSON.parse(localStorage.getItem(storage+':submissions')||'{"submissions":[]}');
- else{
-  const r=await fetch(endpoint,{cache:'no-store'});if(!r.ok)throw Error('Read');
-  db=await r.json()
- }
+ else db=await readRemote();
  if(!Array.isArray(db?.submissions))throw Error('Invalid');
  const rows=await Promise.all(db.submissions.map(async v=>local?v:JSON.parse(decode(await openBytes(Uint8Array.from(atob(v),x=>x.charCodeAt(0)),'vote')))));
  if(!rows.every(r=>typeof r?.name==='string'&&r?.ids?.join()==ids.join()&&/^[KFX-]{4}$/.test(r.answers)&&r.notes&&typeof r.ts==='string'))throw Error('Invalid row');
@@ -36,8 +45,10 @@ async function save(row){
  db.submissions.unshift(local?row:await seal(row));
  if(local)localStorage.setItem(storage+':submissions',JSON.stringify(db));
  else{
-  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db)});
-  if(!r.ok)throw Error('Send')
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),20000);
+  try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db),signal:control.signal})}
+  catch{ /* Check for a recorded submission before reporting failure. */ }
+  finally{clearTimeout(timer)}
  }
  const again=await read();
  if(!rows.filter(x=>lower(x)!==lower(row)).every(v=>again.rows.some(x=>JSON.stringify(x)===JSON.stringify(v)))||!again.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)))throw Error('Verify')
